@@ -1,0 +1,60 @@
+name: List existing Git tags
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  list-tags:
+    name: List stable SemVer Git tags
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Sort Git tags and add them to the run summary
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          tag_pattern = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+          result = subprocess.run(
+              ["git", "tag", "--list"],
+              check=True,
+              capture_output=True,
+              text=True,
+          )
+
+          tags = []
+          for tag in result.stdout.splitlines():
+              match = tag_pattern.fullmatch(tag)
+              if match:
+                  version = tuple(int(part) for part in match.groups())
+                  tags.append((version, tag))
+
+          tags.sort(key=lambda item: item[0], reverse=True)
+          summary = [
+              "### Existing stable SemVer Git tags",
+              "",
+              "Sorted by version, newest to oldest:",
+              "",
+              "| Tag |",
+              "| --- |",
+          ]
+          if tags:
+              summary.extend(f"| `{tag}` |" for _, tag in tags)
+          else:
+              summary.append("| No stable SemVer Git tags found |")
+
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text(
+              "\n".join(summary) + "\n",
+              encoding="utf-8",
+          )
+          PY

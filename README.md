@@ -118,6 +118,10 @@ full commit SHA and stable SemVer tag, verifies the commit is on `develop`,
 retags the existing image without rebuilding it, rejects conflicting existing
 version tags, and updates
 `overlays/qa/kustomization.yaml` in the GitOps repository.
+Run the manual `List existing Git tags` workflow first to see existing stable
+SemVer tags sorted newest to oldest. GitHub does not support dynamically
+populating `workflow_dispatch` dropdown choices, so the promotion workflow
+accepts the new version tag as text.
 
 Configure the `qa` GitHub Actions environment with the QA lead(s) as required
 reviewers. The promotion job is gated on approval by this protected
