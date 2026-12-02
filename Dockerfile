@@ -7,6 +7,8 @@ ARG UV_VERSION
 
 FROM python:${PYTHON_VERSION}-alpine3.23 AS python-base
 
+RUN apk upgrade --no-cache
+
 FROM ghcr.io/astral-sh/uv:${UV_VERSION}-alpine3.23 AS uv
 
 FROM python-base AS build

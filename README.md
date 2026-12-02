@@ -145,8 +145,10 @@ the Docker build.
 ### Build and run the container
 
 The image uses the Python and uv versions defined in `.tool-versions`, with
-Alpine Linux 3.23. A multi-stage build keeps uv and build-time files out of the
-runtime image, and the runtime installs only Uvicorn's core dependencies.
+Alpine Linux 3.23. The shared Alpine base upgrades installed packages from the
+Alpine repositories to include current security fixes. A multi-stage build
+keeps uv and build-time files out of the runtime image, and the runtime installs
+only Uvicorn's core dependencies.
 
 ```sh
 uv run python scripts/build_image.py -t ee-pub-gists .
