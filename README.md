@@ -135,10 +135,15 @@ Docker Hub to prevent overwriting `sha-*` and `v*` tags so both candidate and
 release references remain immutable; GitHub Actions uses these names but cannot
 enforce registry tag immutability itself.
 
-Configure the `GITOPS_TOKEN` Actions secret with a fine-grained token (or GitHub
-App token) that has **Contents: read and write** access to the
+Configure `GITOPS_TOKEN` as a repository or organization Actions secret, not
+only as a `qa` environment secret: the dev pipeline does not target that
+environment. The dev pipeline verifies GitOps read access after tests and
+before building the image; both pipelines check access before making registry
+changes. Use a fine-grained token (or GitHub App token) with
+**Contents: read and write** access to the
 `murtuzamvista/ee-pub-gists-gitops` repository. The dev pipeline uses this
-credential only after the image has passed CI and vulnerability scanning.
+credential to update GitOps only after the image has passed CI and vulnerability
+scanning.
 Python and uv versions are defined once in `.tool-versions` and used by CI and
 the Docker build.
 

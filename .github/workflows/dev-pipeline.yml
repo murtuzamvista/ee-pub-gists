@@ -73,9 +73,15 @@ jobs:
       - name: Audit dependencies
         run: uv audit --locked
 
+  validate-gitops-access:
+    needs: [secret-scan, test-and-audit]
+    uses: ./.github/workflows/validate-gitops-access.yml
+    secrets:
+      GITOPS_TOKEN: ${{ secrets.GITOPS_TOKEN }}
+
   build-image:
     name: Build, scan, and publish Docker image
-    needs: [secret-scan, test-and-audit]
+    needs: [secret-scan, test-and-audit, validate-gitops-access]
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository

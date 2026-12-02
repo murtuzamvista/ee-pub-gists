@@ -76,13 +76,32 @@ jobs:
       commit_sha: ${{ steps.validate.outputs.commit_sha }}
       version_tag: ${{ steps.validate.outputs.version_tag }}
 
+  validate-gitops-access:
+    needs: validate-inputs
+    uses: ./.github/workflows/validate-gitops-access.yml
+    secrets:
+      GITOPS_TOKEN: ${{ secrets.GITOPS_TOKEN }}
+
   promote:
     name: Tag image and update QA
-    needs: validate-inputs
+    needs: [validate-inputs, validate-gitops-access]
     runs-on: ubuntu-24.04
     environment:
       name: qa
     steps:
+      - name: Check out application scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: app
+
+      - name: Check out GitOps repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: murtuzamvista/ee-pub-gists-gitops
+          ref: main
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: gitops
+
       - name: Log in to Docker Hub
         id: docker-login
         env:
@@ -126,19 +145,6 @@ jobs:
       - name: Log out of Docker Hub
         if: always() && steps.docker-login.outcome == 'success'
         run: docker logout
-
-      - name: Check out application scripts
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: app
-
-      - name: Check out GitOps repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: murtuzamvista/ee-pub-gists-gitops
-          ref: main
-          token: ${{ secrets.GITOPS_TOKEN }}
-          path: gitops
 
       - name: Update QA image in GitOps
         working-directory: gitops

@@ -1,0 +1,32 @@
+name: Validate GitOps access
+
+on:
+  workflow_call:
+    secrets:
+      GITOPS_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check GitOps token is configured
+        env:
+          GITOPS_TOKEN: ${{ secrets.GITOPS_TOKEN }}
+        run: |
+          if [[ -z "$GITOPS_TOKEN" ]]; then
+            echo "::error::GITOPS_TOKEN is unavailable. Configure it as a repository or organization Actions secret."
+            exit 1
+          fi
+
+      - name: Check out GitOps repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: murtuzamvista/ee-pub-gists-gitops
+          ref: main
+          token: ${{ secrets.GITOPS_TOKEN }}
+          persist-credentials: false
+          path: gitops
