@@ -77,7 +77,6 @@ jobs:
       version_tag: ${{ steps.validate.outputs.version_tag }}
 
   validate-gitops-access:
-    needs: validate-inputs
     uses: ./.github/workflows/validate-gitops-access.yml
     secrets:
       GITOPS_TOKEN: ${{ secrets.GITOPS_TOKEN }}
