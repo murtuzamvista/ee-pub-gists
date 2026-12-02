@@ -113,8 +113,16 @@ on pushes to `develop`, then builds the image once, scans it with Trivy, and
 publishes it to Docker Hub only if no HIGH or CRITICAL vulnerabilities are
 found. It then updates `overlays/dev/kustomization.yaml` in the
 `murtuzamvista/ee-pub-gists-gitops` repository to the immutable-by-convention
-`sha-<commit>` tag. QA and production promotion will be handled by separate
-workflows.
+`sha-<commit>` tag. The manual `promote-dev-to-qa-pipeline` workflow takes a
+full commit SHA and stable SemVer tag, verifies the commit is on `develop`,
+retags the existing image without rebuilding it, rejects conflicting existing
+version tags, and updates
+`overlays/qa/kustomization.yaml` in the GitOps repository.
+
+Configure the `qa` GitHub Actions environment with the QA lead(s) as required
+reviewers. The promotion job is gated on approval by this protected
+environment. Configure the repository secrets `DOCKERHUB_USERNAME`,
+`DOCKERHUB_TOKEN`, and `GITOPS_TOKEN` as described below.
 
 The former CI and release workflow is manual-only (`workflow_dispatch`) while
 the new pipelines are introduced. It no longer runs automatically on pushes,

@@ -16,6 +16,9 @@ env:
   IMAGE_NAME: murtaza1983/ee-pub-gists
   LOCAL_IMAGE_NAME: ee-pub-gists
   IMAGE_TAG: sha-${{ github.sha }}
+  GO_VERSION: "1.25"
+  GITLEAKS_VERSION: "8.30.1"
+  TRIVY_VERSION: "0.76.2"
 
 jobs:
   secret-scan:
@@ -30,11 +33,11 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.25"
+          go-version: ${{ env.GO_VERSION }}
           cache: false
 
       - name: Install Gitleaks
-        run: go install github.com/zricethezav/gitleaks/v8@v8.30.1
+        run: go install github.com/zricethezav/gitleaks/v8@v${GITLEAKS_VERSION}
 
       - name: Scan Git history
         run: gitleaks git --redact --log-opts=--all .
@@ -90,7 +93,7 @@ jobs:
         run: >-
           docker run --rm
           -v /var/run/docker.sock:/var/run/docker.sock
-          aquasec/trivy:0.76.2
+          aquasec/trivy:${TRIVY_VERSION}
           image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress
           "$LOCAL_IMAGE_NAME:${GITHUB_SHA}"
 
@@ -115,6 +118,11 @@ jobs:
     needs: build-image
     runs-on: ubuntu-24.04
     steps:
+      - name: Check out application scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: app
+
       - name: Check out GitOps repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,35 +131,9 @@ jobs:
           token: ${{ secrets.GITOPS_TOKEN }}
           path: gitops
 
-      - name: Set dev image tag
+      - name: Update dev image in GitOps
         working-directory: gitops
         env:
+          ENVIRONMENT: dev
           IMAGE_TAG: ${{ env.IMAGE_TAG }}
-        run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-
-          kustomization = Path("overlays/dev/kustomization.yaml")
-          lines = kustomization.read_text().splitlines(keepends=True)
-          tag_lines = [index for index, line in enumerate(lines) if line.lstrip().startswith("newTag:")]
-          if len(tag_lines) != 1:
-              raise SystemExit(f"Expected one dev image newTag in {kustomization}, found {len(tag_lines)}")
-
-          index = tag_lines[0]
-          indentation = lines[index][:len(lines[index]) - len(lines[index].lstrip())]
-          lines[index] = f"{indentation}newTag: {os.environ['IMAGE_TAG']}\n"
-          kustomization.write_text("".join(lines))
-          PY
-
-          git diff --check
-          if git diff --quiet -- overlays/dev/kustomization.yaml; then
-            echo "Dev already uses $IMAGE_TAG; no GitOps commit is needed."
-            exit 0
-          fi
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add overlays/dev/kustomization.yaml
-          git commit -m "Deploy $IMAGE_TAG to dev"
-          git push origin main
+        run: python3 ../app/scripts/update_gitops_overlay.py --environment "$ENVIRONMENT" --tag "$IMAGE_TAG"

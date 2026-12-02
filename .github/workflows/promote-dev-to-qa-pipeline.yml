@@ -1,0 +1,148 @@
+name: Promote dev image to QA
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Full commit SHA of an image published by the dev pipeline
+        required: true
+        type: string
+      version_tag:
+        description: Stable SemVer tag to create (for example, v1.2.3)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote-dev-to-qa
+  cancel-in-progress: false
+
+env:
+  IMAGE_NAME: murtaza1983/ee-pub-gists
+
+jobs:
+  validate-inputs:
+    name: Validate promotion inputs
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out develop history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+          fetch-depth: 0
+
+      - name: Validate commit SHA and version tag
+        id: validate
+        env:
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+          VERSION_TAG: ${{ inputs.version_tag }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo "Run this workflow from the repository's default branch ($DEFAULT_BRANCH)." >&2
+            exit 1
+          fi
+
+          if [[ ! "$COMMIT_SHA" =~ ^[[:xdigit:]]{40}$ ]]; then
+            echo "Commit SHA must be a full 40-character hexadecimal SHA." >&2
+            exit 1
+          fi
+          commit_sha="$(printf '%s' "$COMMIT_SHA" | tr '[:upper:]' '[:lower:]')"
+
+          if ! git cat-file -e "$commit_sha^{commit}" 2>/dev/null; then
+            echo "Commit $commit_sha does not exist in the repository." >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$commit_sha" origin/develop; then
+            echo "Commit $commit_sha is not reachable from develop." >&2
+            exit 1
+          fi
+
+          if [[ ! "$VERSION_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Version tag must use stable vMAJOR.MINOR.PATCH SemVer (for example, v1.2.3)." >&2
+            exit 1
+          fi
+
+          {
+            echo "commit_sha=$commit_sha"
+            echo "version_tag=$VERSION_TAG"
+          } >> "$GITHUB_OUTPUT"
+
+    outputs:
+      commit_sha: ${{ steps.validate.outputs.commit_sha }}
+      version_tag: ${{ steps.validate.outputs.version_tag }}
+
+  promote:
+    name: Tag image and update QA
+    needs: validate-inputs
+    runs-on: ubuntu-24.04
+    environment:
+      name: qa
+    steps:
+      - name: Log in to Docker Hub
+        id: docker-login
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+
+      - name: Tag the existing image with SemVer
+        env:
+          COMMIT_SHA: ${{ needs.validate-inputs.outputs.commit_sha }}
+          VERSION_TAG: ${{ needs.validate-inputs.outputs.version_tag }}
+        run: |
+          set -euo pipefail
+
+          source_image="$IMAGE_NAME:sha-$COMMIT_SHA"
+          docker pull "$source_image"
+          source_image_id="$(docker image inspect --format '{{.Id}}' "$source_image")"
+
+          tag_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            "https://hub.docker.com/v2/repositories/$IMAGE_NAME/tags/$VERSION_TAG")"
+          case "$tag_status" in
+            404)
+              docker tag "$source_image" "$IMAGE_NAME:$VERSION_TAG"
+              docker push "$IMAGE_NAME:$VERSION_TAG"
+              ;;
+            200)
+              docker pull "$IMAGE_NAME:$VERSION_TAG"
+              existing_image_id="$(docker image inspect --format '{{.Id}}' "$IMAGE_NAME:$VERSION_TAG")"
+              if [[ "$existing_image_id" != "$source_image_id" ]]; then
+                echo "Version tag $VERSION_TAG already points to a different image; refusing to overwrite it." >&2
+                exit 1
+              fi
+              echo "$VERSION_TAG already points to the requested image; no registry update is needed."
+              ;;
+            *)
+              echo "Docker Hub returned HTTP $tag_status while checking $VERSION_TAG." >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Log out of Docker Hub
+        if: always() && steps.docker-login.outcome == 'success'
+        run: docker logout
+
+      - name: Check out application scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: app
+
+      - name: Check out GitOps repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: murtuzamvista/ee-pub-gists-gitops
+          ref: main
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: gitops
+
+      - name: Update QA image in GitOps
+        working-directory: gitops
+        env:
+          ENVIRONMENT: qa
+          IMAGE_TAG: ${{ needs.validate-inputs.outputs.version_tag }}
+        run: python3 ../app/scripts/update_gitops_overlay.py --environment "$ENVIRONMENT" --tag "$IMAGE_TAG"
